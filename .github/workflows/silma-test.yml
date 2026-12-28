@@ -1,0 +1,36 @@
+name: silma-test
+on: workflow_dispatch
+permissions: {}
+
+jobs:
+  speak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Install SILMA (cloud only)
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          python3 -m venv venv
+          venv/bin/pip install torch torchaudio torchcodec --index-url https://download.pytorch.org/whl/cpu
+          venv/bin/pip install silma-tts
+          venv/bin/pip freeze | grep -iE "silma|torch"
+
+      - name: Generate Arabic speech
+        run: |
+          curl -fsSL -o ref.wav https://raw.githubusercontent.com/SILMA-AI/silma-tts/main/src/silma_tts/infer/ref_audio_samples/ar.ref.24k.wav
+          venv/bin/python - <<'EOF'
+          from silma_tts.api import SilmaTTS
+          SilmaTTS().infer(
+              ref_file='ref.wav',
+              ref_text='ويدقق النظر في القرآن الكريم وسائر الكتب السماوية ويتبع مسالك الرسل العظام عليهم الصلاة والسلام.',
+              gen_text='الْمُكَدَّسُ بِنْيَةُ بَيَانَاتٍ. آخِرُ عُنْصُرٍ يَدْخُلُ هُوَ أَوَّلُ عُنْصُرٍ يَخْرُجُ.',
+              file_wave='arabic-silma.wav',
+              speed=1,
+          )
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: speech-silma
+          path: arabic-silma.wav
+          retention-days: 3
