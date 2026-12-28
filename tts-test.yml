@@ -1,0 +1,42 @@
+name: tts-test
+on: workflow_dispatch
+permissions: {}
+
+jobs:
+  speak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Install Piper (cloud only)
+        run: |
+          python3 -m venv venv
+          venv/bin/pip install piper-tts==1.3.0
+          venv/bin/python -m piper.download_voices ar_JO-kareem-medium fr_FR-siwis-medium
+
+      - name: Generate speech
+        run: |
+          venv/bin/python -m piper -m ar_JO-kareem-medium -f arabic.wav -- 'المكدس بنية بيانات. آخر عنصر يدخل هو أول عنصر يخرج.'
+          venv/bin/python -m piper -m fr_FR-siwis-medium -f french.wav -- "La pile est une structure de données. Le dernier élément entré est le premier sorti."
+
+      - name: Verify
+        run: |
+          python3 - <<'EOF'
+          import wave
+          for name in ('arabic.wav', 'french.wav'):
+              with wave.open(name) as w:
+                  seconds = w.getnframes() / w.getframerate()
+              print(name, round(seconds, 2), 'seconds')
+              assert seconds > 1
+          EOF
+
+      - name: Voice licenses
+        run: |
+          base=https://huggingface.co/rhasspy/piper-voices/resolve/main
+          curl -fsSL $base/ar/ar_JO/kareem/medium/MODEL_CARD
+          curl -fsSL $base/fr/fr_FR/siwis/medium/MODEL_CARD
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: speech
+          path: '*.wav'
+          retention-days: 3
