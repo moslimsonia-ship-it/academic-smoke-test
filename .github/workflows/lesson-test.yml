@@ -1,0 +1,112 @@
+name: lesson-test
+on: workflow_dispatch
+permissions: {}
+
+jobs:
+  lesson:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Install tools (cloud only)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-core
+          python3 -m venv venv
+          venv/bin/pip install torch torchaudio torchvision torchcodec --index-url https://download.pytorch.org/whl/cpu
+          venv/bin/pip install silma-tts
+          npm init -y
+          npm install --save-exact remotion@4.0.490 @remotion/cli@4.0.490 react@18.3.1 react-dom@18.3.1
+
+      - name: Generate narration
+        run: |
+          mkdir -p public src
+          curl -fsSL -o ref.wav https://raw.githubusercontent.com/SILMA-AI/silma-tts/main/src/silma_tts/infer/ref_audio_samples/ar.ref.24k.wav
+          venv/bin/python - <<'EOF'
+          import json, math, subprocess
+          from silma_tts.api import SilmaTTS
+          tts = SilmaTTS()
+          texts = [
+              'الْمُكَدَّسُ بِنْيَةُ بَيَانَاتٍ. آخِرُ عُنْصُرٍ يَدْخُلُ هُوَ أَوَّلُ عُنْصُرٍ يَخْرُجُ.',
+              'عَمَلِيَّةُ الْإِضَافَةِ تَضَعُ عُنْصُرًا جَدِيدًا فِي أَعْلَى الْمُكَدَّسِ.',
+              'عَمَلِيَّةُ الْحَذْفِ تَسْحَبُ الْعُنْصُرَ الْمَوْجُودَ فِي الْأَعْلَى.',
+          ]
+          frames = []
+          for i, text in enumerate(texts):
+              path = f'public/part{i}.wav'
+              tts.infer(
+                  ref_file='ref.wav',
+                  ref_text='ويدقق النظر في القرآن الكريم وسائر الكتب السماوية ويتبع مسالك الرسل العظام عليهم الصلاة والسلام.',
+                  gen_text=text,
+                  file_wave=path,
+                  speed=1,
+              )
+              seconds = float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path]))
+              frames.append(max(90, math.ceil(seconds * 30) + 20))
+          print(frames)
+          json.dump(frames, open('src/frames.json', 'w'))
+          EOF
+
+      - name: Create lesson scenes
+        run: |
+          cat > src/index.jsx <<'EOF'
+          import React from 'react';
+          import {registerRoot, Composition, AbsoluteFill, Sequence, Audio, staticFile, useCurrentFrame, interpolate} from 'remotion';
+          import frames from './frames.json';
+
+          const titles = [
+            ['المكدس', 'La pile (Stack) : LIFO'],
+            ['الإضافة إلى المكدس', 'Empiler : PUSH C'],
+            ['الحذف من المكدس', 'Dépiler : POP'],
+          ];
+
+          const Box = ({label, level, offset = 0, opacity = 1}) => (
+            <div style={{position: 'absolute', left: 490, width: 300, height: 80, bottom: 60 + level * 90, transform: `translateY(${offset}px)`, opacity, background: '#2563eb', borderRadius: 12, display: 'flex', justifyContent: 'center', alignItems: 'center', fontSize: 44}}>{label}</div>
+          );
+
+          const Scene = ({index}) => {
+            const frame = useCurrentFrame();
+            const t = interpolate(frame, [20, 70], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+            return (
+              <AbsoluteFill style={{background: '#0f172a', color: 'white', fontFamily: '"Noto Sans Arabic", "Noto Sans", sans-serif', textAlign: 'center'}}>
+                <div dir="rtl" style={{fontSize: 60, marginTop: 30}}>{titles[index][0]}</div>
+                <div style={{fontSize: 36, marginTop: 10}}>{titles[index][1]}</div>
+                <Box label="A" level={0} />
+                <Box label="B" level={1} />
+                {index === 1 && <Box label="C" level={2} offset={-130 * (1 - t)} opacity={t} />}
+                {index === 2 && <Box label="C" level={2} offset={-130 * t} opacity={1 - t} />}
+                <Audio src={staticFile(`part${index}.wav`)} />
+              </AbsoluteFill>
+            );
+          };
+
+          const Lesson = () => (
+            <>
+              {frames.map((length, i) => (
+                <Sequence key={i} from={frames.slice(0, i).reduce((a, b) => a + b, 0)} durationInFrames={length}>
+                  <Scene index={i} />
+                </Sequence>
+              ))}
+            </>
+          );
+
+          registerRoot(() => (
+            <Composition id="Lesson" component={Lesson} durationInFrames={frames.reduce((a, b) => a + b, 0)} fps={30} width={1280} height={720} />
+          ));
+          EOF
+
+      - name: Render MP4
+        run: npx remotion render src/index.jsx Lesson lesson.mp4
+
+      - name: Verify
+        run: |
+          set -euo pipefail
+          ffprobe -v error -show_entries stream=codec_name,codec_type -of csv=p=0 lesson.mp4 | tee streams.txt
+          grep -q "h264,video" streams.txt
+          grep -q "aac,audio" streams.txt
+          ffmpeg -v error -i lesson.mp4 -f null -
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lesson-video
+          path: lesson.mp4
+          retention-days: 3
