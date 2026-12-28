@@ -1,0 +1,54 @@
+name: remotion-test
+on: workflow_dispatch
+permissions: {}
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Install tools (cloud only)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-core
+          npm init -y
+          npm install --save-exact remotion@4.0.490 @remotion/cli@4.0.490 react@18.3.1 react-dom@18.3.1
+
+      - name: Create lesson scene
+        run: |
+          mkdir src
+          cat > src/index.jsx <<'EOF'
+          import React from 'react';
+          import {registerRoot, Composition, AbsoluteFill, useCurrentFrame, interpolate} from 'remotion';
+
+          const Lesson = () => {
+            const frame = useCurrentFrame();
+            const opacity = interpolate(frame, [0, 30], [0, 1], {extrapolateRight: 'clamp'});
+            return (
+              <AbsoluteFill style={{background: '#0f172a', color: 'white', justifyContent: 'center', alignItems: 'center', fontFamily: '"Noto Sans Arabic", "Noto Sans", sans-serif'}}>
+                <div dir="rtl" style={{fontSize: 72, opacity}}>معمارية الحاسوب: المكدس</div>
+                <div style={{fontSize: 48, marginTop: 40, opacity}}>La pile (Stack) : PUSH et POP</div>
+              </AbsoluteFill>
+            );
+          };
+
+          registerRoot(() => (
+            <Composition id="Lesson" component={Lesson} durationInFrames={150} fps={30} width={1280} height={720} />
+          ));
+          EOF
+
+      - name: Render MP4
+        run: npx remotion render src/index.jsx Lesson out.mp4
+
+      - name: Verify
+        run: |
+          set -euo pipefail
+          ffprobe -v error -show_entries stream=codec_name,codec_type -of csv=p=0 out.mp4 | tee streams.txt
+          grep -q "h264,video" streams.txt
+          ffmpeg -v error -i out.mp4 -f null -
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remotion-video
+          path: out.mp4
+          retention-days: 3
