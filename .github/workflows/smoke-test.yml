@@ -1,0 +1,40 @@
+name: smoke-test
+on: workflow_dispatch
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Environment
+        run: |
+          node --version
+          python3 --version
+          google-chrome --version
+          nproc
+          free -h
+          df -h .
+
+      - name: Install FFmpeg (cloud only)
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Render test MP4
+        run: |
+          ffmpeg -f lavfi -i testsrc=size=1280x720:rate=30 \
+                 -f lavfi -i sine=frequency=440 \
+                 -t 5 -c:v libx264 -pix_fmt yuv420p -c:a aac out.mp4
+
+      - name: Verify
+        run: |
+          set -euo pipefail
+          ffprobe -v error -show_entries stream=codec_name,codec_type -of csv=p=0 out.mp4 | tee streams.txt
+          grep -q "h264,video" streams.txt
+          grep -q "aac,audio" streams.txt
+          ffmpeg -v error -i out.mp4 -f null -
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-video
+          path: out.mp4
+          retention-days: 3
