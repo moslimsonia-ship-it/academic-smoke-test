@@ -1,18 +1,7 @@
 import json
-import re
 import subprocess
 import sys
-import unicodedata
 from docling.document_converter import DocumentConverter
-
-def remove_tashkeel(text):
-    tashkeel_pattern = re.compile(r'[\u064b-\u0652\u0670]')
-    return tashkeel_pattern.sub('', text)
-
-def normalize_text(text):
-    normalized = unicodedata.normalize('NFKC', text)
-    cleaned = remove_tashkeel(normalized)
-    return cleaned
 
 def main():
     print("Starting Docling PDF conversion...")
@@ -36,65 +25,55 @@ def main():
         if text:
             extracted_md_lines.append(text)
 
-    docling_extracted_text = "\n".join(extracted_md_lines)
+    docling_text = "\n".join(extracted_md_lines)
     with open("extracted.md", "w", encoding="utf-8") as f:
-        f.write(docling_extracted_text)
+        f.write(docling_text)
     print("extracted.md generated.")
 
-    print("Extracting with pdftotext...")
+    print("Extracting with pdftotext -layout...")
     subprocess.run(["pdftotext", "-layout", "document.pdf", "extracted_pdftotext.txt"], check=True)
     with open("extracted_pdftotext.txt", "r", encoding="utf-8", errors="ignore") as f:
         pdftotext_text = f.read()
 
     source_items = [
-        "الْمُكَدَّسُ",
-        "La Pile",
-        "المكدس هو بنية بيانات تعمل وفق مبدأ الداخل أخيرًا يخرج أولًا",
-        "PUSH",
-        "POP",
-        "الإضافة إلى قمة المكدس",
-        "الحذف من قمة المكدس",
-        "مُؤشِّرُ الْمُكَدَّسِ",
-        "Stack Pointer SP",
-        "مؤشر المكدس يتتبع قمة الذاكرة ويتم تحديثه تلقائيا عند تنفيذ العمليات."
+        "Cours d'Introduction à l'Architecture x86 (La Pile)",
+        "La gestion de la mémoire nécessite une attention particulière aux détails de la pile",
+        "MOV AX, 0x1234",
+        "PUSH AX",
+        "Décrémente le SP de 2 octets",
+        "SP = SP - 2",
+        "Dépiler les Données (POP)",
+        "Après avoir empilé des valeurs, il est possible de les récupérer",
+        "POP BX",
+        "Incrémente le SP de 2 octets",
+        "SP = SP + 2"
     ]
 
-    raw_results = {}
-    norm_results = {}
+    docling_results = {}
+    pdftotext_results = {}
     errors = []
 
     if page_count != 2:
         errors.append(f"Page count mismatch: expected 2, got {page_count}")
 
     for item in source_items:
-        raw_in_docling = item in docling_extracted_text
-        raw_in_pdftotext = item in pdftotext_text
+        in_docling = item in docling_text
+        in_pdftotext = item in pdftotext_text
         
-        norm_item = normalize_text(item)
-        norm_docling = normalize_text(docling_extracted_text)
-        norm_pdftotext = normalize_text(pdftotext_text)
+        docling_results[item] = in_docling
+        pdftotext_results[item] = in_pdftotext
         
-        norm_in_docling = norm_item in norm_docling
-        norm_in_pdftotext = norm_item in norm_pdftotext
-        
-        raw_results[item] = {
-            "in_docling": raw_in_docling,
-            "in_pdftotext": raw_in_pdftotext
-        }
-        norm_results[item] = {
-            "in_docling": norm_in_docling,
-            "in_pdftotext": norm_in_pdftotext
-        }
-        
-        if not raw_in_docling:
-            errors.append(f"Raw check failed in Docling for: '{item}'")
+        if not in_docling:
+            errors.append(f"Docling missing: '{item}'")
+        if not in_pdftotext:
+            errors.append(f"pdftotext missing: '{item}'")
 
     comparison = {
         "page_count": page_count,
-        "raw_comparison": raw_results,
-        "normalized_comparison": norm_results,
+        "docling_verification": docling_results,
+        "pdftotext_verification": pdftotext_results,
         "errors": errors,
-        "docling_preview": docling_extracted_text[:1000],
+        "docling_preview": docling_text[:1000],
         "pdftotext_preview": pdftotext_text[:1000]
     }
 
@@ -103,7 +82,7 @@ def main():
     print("comparison.json generated.")
 
     if errors:
-        print("Verification failed with strict checks:")
+        print("Verification failed:")
         for err in errors:
             print(f" - {err}")
         sys.exit(1)
