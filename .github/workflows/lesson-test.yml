@@ -7,6 +7,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Install tools (cloud only)
         run: |
           sudo apt-get update
@@ -25,18 +28,14 @@ jobs:
           import json, math, subprocess
           from silma_tts.api import SilmaTTS
           tts = SilmaTTS()
-          texts = [
-              'الْمُكَدَّسُ بِنْيَةُ بَيَانَاتٍ. آخِرُ عُنْصُرٍ يَدْخُلُ هُوَ أَوَّلُ عُنْصُرٍ يَخْرُجُ.',
-              'عَمَلِيَّةُ الْإِضَافَةِ تَضَعُ عُنْصُرًا جَدِيدًا فِي أَعْلَى الْمُكَدَّسِ.',
-              'عَمَلِيَّةُ الْحَذْفِ تَسْحَبُ الْعُنْصُرَ الْمَوْجُودَ فِي الْأَعْلَى.',
-          ]
+          lesson = json.load(open('lesson.json'))
           frames = []
-          for i, text in enumerate(texts):
+          for i, scene in enumerate(lesson['scenes']):
               path = f'public/part{i}.wav'
               tts.infer(
                   ref_file='ref.wav',
                   ref_text='ويدقق النظر في القرآن الكريم وسائر الكتب السماوية ويتبع مسالك الرسل العظام عليهم الصلاة والسلام.',
-                  gen_text=text,
+                  gen_text=scene['narration'],
                   file_wave=path,
                   speed=1,
               )
@@ -52,12 +51,7 @@ jobs:
           import React from 'react';
           import {registerRoot, Composition, AbsoluteFill, Sequence, Audio, staticFile, useCurrentFrame, interpolate} from 'remotion';
           import frames from './frames.json';
-
-          const titles = [
-            ['المكدس', 'La pile (Stack) : LIFO'],
-            ['الإضافة إلى المكدس', 'Empiler : PUSH C'],
-            ['الحذف من المكدس', 'Dépiler : POP'],
-          ];
+          import lesson from '../lesson.json';
 
           const Box = ({label, level, offset = 0, opacity = 1}) => (
             <div style={{position: 'absolute', left: 490, width: 300, height: 80, bottom: 60 + level * 90, transform: `translateY(${offset}px)`, opacity, background: '#2563eb', borderRadius: 12, display: 'flex', justifyContent: 'center', alignItems: 'center', fontSize: 44}}>{label}</div>
@@ -66,14 +60,35 @@ jobs:
           const Scene = ({index}) => {
             const frame = useCurrentFrame();
             const t = interpolate(frame, [20, 70], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+            const scene = lesson.scenes[index];
             return (
               <AbsoluteFill style={{background: '#0f172a', color: 'white', fontFamily: '"Noto Sans Arabic", "Noto Sans", sans-serif', textAlign: 'center'}}>
-                <div dir="rtl" style={{fontSize: 60, marginTop: 30}}>{titles[index][0]}</div>
-                <div style={{fontSize: 36, marginTop: 10}}>{titles[index][1]}</div>
-                <Box label="A" level={0} />
-                <Box label="B" level={1} />
-                {index === 1 && <Box label="C" level={2} offset={-130 * (1 - t)} opacity={t} />}
-                {index === 2 && <Box label="C" level={2} offset={-130 * t} opacity={1 - t} />}
+                <div dir="rtl" style={{fontSize: 50, marginTop: 30, paddingLeft: 40, paddingRight: 40}}>{scene.title_ar}</div>
+                <div style={{fontSize: 32, marginTop: 10}}>{scene.term_fr}</div>
+                
+                {scene.action === 'stack_init' && (
+                  <Box label="SP: 0xFFFE" level={0} />
+                )}
+                {scene.action === 'push_ax' && (
+                  <>
+                    <Box label="AX (0xFFFC)" level={0} />
+                    <Box label="AX Value" level={1} offset={-130 * (1 - t)} opacity={t} />
+                  </>
+                )}
+                {scene.action === 'push_bx' && (
+                  <>
+                    <Box label="AX" level={0} />
+                    <Box label="BX (0xFFFA)" level={1} />
+                    <Box label="BX Value" level={2} offset={-130 * (1 - t)} opacity={t} />
+                  </>
+                )}
+                {scene.action === 'pop_bx' && (
+                  <>
+                    <Box label="AX" level={0} />
+                    <Box label="BX" level={1} offset={-130 * t} opacity={1 - t} />
+                  </>
+                )}
+
                 <Audio src={staticFile(`part${index}.wav`)} />
               </AbsoluteFill>
             );
