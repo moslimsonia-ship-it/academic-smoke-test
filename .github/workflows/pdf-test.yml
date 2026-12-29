@@ -17,6 +17,8 @@ jobs:
 
       - name: Install dependencies
         run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
           pip install --upgrade pip
           pip install docling
 
@@ -69,11 +71,13 @@ jobs:
           python verify_extraction.py
 
       - name: Upload Artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pdf-extraction-artifacts
           path: |
             document.pdf
             extracted.md
+            extracted_pdftotext.txt
             comparison.json
           retention-days: 3
